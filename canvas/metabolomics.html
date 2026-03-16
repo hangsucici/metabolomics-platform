@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>代谢组学数据处理平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .tab-active {
+            border-bottom: 3px solid #3b82f6;
+            color: #3b82f6;
+        }
+        .upload-zone {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.3s ease;
+        }
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+        .result-card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <!-- Header -->
+        <header class="mb-8">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-3xl font-bold text-gray-800">🧪 代谢组学数据处理平台</h1>
+                    <p class="text-gray-600 mt-2">基于R包的快速代谢组学数据分析工具</p>
+                </div>
+                <div class="text-right">
+                    <span class="text-sm text-gray-500">Powered by R packages</span>
+                    <div class="flex gap-2 mt-1">
+                        <span class="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded">xcms</span>
+                        <span class="text-xs bg-green-100 text-green-800 px-2 py-1 rounded">MetaboAnalystR</span>
+                        <span class="text-xs bg-purple-100 text-purple-800 px-2 py-1 rounded">ropls</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Navigation Tabs -->
+        <div class="border-b border-gray-200 mb-6">
+            <nav class="flex space-x-8">
+                <button onclick="switchTab('upload')" id="tab-upload" class="py-3 px-1 font-medium tab-active">
+                    📤 数据上传
+                </button>
+                <button onclick="switchTab('preprocess')" id="tab-preprocess" class="py-3 px-1 font-medium text-gray-500 hover:text-gray-700">
+                    ⚙️ 数据预处理
+                </button>
+                <button onclick="switchTab('analysis')" id="tab-analysis" class="py-3 px-1 font-medium text-gray-500 hover:text-gray-700">
+                    📊 统计分析
+                </button>
+                <button onclick="switchTab('results')" id="tab-results" class="py-3 px-1 font-medium text-gray-500 hover:text-gray-700">
+                    📈 结果展示
+                </button>
+            </nav>
+        </div>
+
+        <!-- Upload Tab -->
+        <div id="content-upload" class="tab-content">
+            <div class="result-card p-6">
+                <h2 class="text-xl font-semibold mb-4">上传数据文件</h2>
+                <div class="upload-zone rounded-lg p-12 text-center cursor-pointer" 
+                     id="dropZone"
+                     ondragover="handleDragOver(event)"
+                     ondragleave="handleDragLeave(event)"
+                     ondrop="handleDrop(event)"
+                     onclick="document.getElementById('fileInput').click()">
+                    <input type="file" id="fileInput" class="hidden" accept=".csv,.xlsx,.xls,.wiff2,.wiff,.mzml,.mzxml,.raw" onchange="handleFileSelect(event)">
+                    <div class="text-5xl mb-4">📁</div>
+                    <p class="text-lg text-gray-600">拖拽文件到此处或点击上传</p>
+                    <p class="text-sm text-gray-400 mt-2">支持 CSV、Excel、WIFF2、mzML、mzXML 等格式</p>
+                </div>
+                
+                <div id="uploadInfo" class="mt-4 hidden">
+                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                        <div class="flex items-center">
+                            <span class="text-2xl mr-3">✅</span>
+                            <div>
+                                <p class="font-medium text-blue-800" id="fileName">文件名</p>
+                                <p class="text-sm text-blue-600" id="fileSize">文件大小</p>
+                                <p class="text-sm text-blue-600" id="fileFormat">文件格式</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 支持的格式说明 -->
+                <div class="mt-6 bg-gray-50 rounded-lg p-4">
+                    <h3 class="font-medium text-gray-700 mb-2">支持的文件格式</h3>
+                    <div class="grid grid-cols-2 gap-2 text-sm text-gray-600">
+                        <div>📊 CSV - 表格数据</div>
+                        <div>📈 Excel - 电子表格</div>
+                        <div>🔬 WIFF2 - Sciex质谱数据</div>
+                        <div>🧪 mzML - 开放质谱格式</div>
+                        <div>📋 mzXML - XML质谱数据</div>
+                        <div>💾 RAW - 原始质谱数据</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Preprocess Tab -->
+        <div id="content-preprocess" class="tab-content hidden">
+            <div class="result-card p-6">
+                <h2 class="text-xl font-semibold mb-4">数据预处理参数</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">缺失值处理</label>
+                        <select id="missingValue" class="w-full border border-gray-300 rounded-lg px-4 py-2">
+                            <option value="mean">均值填充</option>
+                            <option value="median">中位数填充</option>
+                            <option value="knn">KNN填充</option>
+                            <option value="remove">删除缺失值</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">数据归一化</label>
+                        <select id="normalization" class="w-full border border-gray-300 rounded-lg px-4 py-2">
+                            <option value="auto">自动缩放</option>
+                            <option value="pareto">Pareto缩放</option>
+                            <option value="range">范围缩放</option>
+                            <option value="log">对数变换</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">数据过滤阈值</label>
+                        <input type="number" id="filterThreshold" value="0.5" step="0.1" min="0" max="1"
+                               class="w-full border border-gray-300 rounded-lg px-4 py-2">
+                        <p class="text-xs text-gray-500 mt-1">删除在样本中缺失率超过该值的变量</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">数据变换</label>
+                        <select id="transform" class="w-full border border-gray-300 rounded-lg px-4 py-2">
+                            <option value="none">无变换</option>
+                            <option value="log10">Log10变换</option>
+                            <option value="log2">Log2变换</option>
+                            <option value="sqrt">平方根变换</option>
+                        </select>
+                    </div>
+                </div>
+                <button onclick="runPreprocessing()" class="mt-6 bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition">
+                    🔧 运行预处理
+                </button>
+            </div>
+        </div>
+
+        <!-- Analysis Tab -->
+        <div id="content-analysis" class="tab-content hidden">
+            <div class="result-card p-6 mb-6">
+                <h2 class="text-xl font-semibold mb-4">统计分析方法</h2>
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                        <div>
+                            <h3 class="font-medium">主成分分析 (PCA)</h3>
+                            <p class="text-sm text-gray-600">降维分析和样本聚类</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="pcaAnalysis" class="sr-only peer" checked>
+                            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                        </label>
+                    </div>
+                    
+                    <div class="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                        <div>
+                            <h3 class="font-medium">偏最小二乘判别分析 (PLS-DA)</h3>
+                            <p class="text-sm text-gray-600">有监督判别分析</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="plsdaAnalysis" class="sr-only peer" checked>
+                            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                        </label>
+                    </div>
+                    
+                    <div class="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                        <div>
+                            <h3 class="font-medium">差异分析 (t-test/ANOVA)</h3>
+                            <p class="text-sm text-gray-600">识别显著差异代谢物</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="diffAnalysis" class="sr-only peer" checked>
+                            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">P值阈值</label>
+                        <input type="number" id="pvalueThreshold" value="0.05" step="0.01" min="0" max="1"
+                               class="w-full border border-gray-300 rounded-lg px-4 py-2">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">FC阈值</label>
+                        <input type="number" id="fcThreshold" value="2" step="0.5" min="0"
+                               class="w-full border border-gray-300 rounded-lg px-4 py-2">
+                    </div>
+                </div>
+
+                <button onclick="runAnalysis()" class="mt-6 bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition">
+                    🚀 运行分析
+                </button>
+            </div>
+        </div>
+
+        <!-- Results Tab -->
+        <div id="content-results" class="tab-content hidden">
+            <div id="loadingIndicator" class="hidden text-center py-12">
+                <div class="loader mx-auto mb-4"></div>
+                <p class="text-gray-600">处理中，请稍候...</p>
+            </div>
+
+            <div id="resultsContainer" class="space-y-6">
+                <!-- Results will be dynamically inserted here -->
+                <div class="result-card p-6">
+                    <div class="text-center py-8 text-gray-500">
+                        <div class="text-5xl mb-4">📊</div>
+                        <p>请先上传数据并运行分析</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let uploadedFile = null;
+        let analysisResults = null;
+
+        function switchTab(tabName) {
+            // Hide all contents
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            // Remove active class from all tabs
+            document.querySelectorAll('nav button').forEach(el => {
+                el.classList.remove('tab-active');
+                el.classList.add('text-gray-500');
+            });
+            
+            // Show selected content
+            document.getElementById('content-' + tabName).classList.remove('hidden');
+            // Activate selected tab
+            const tab = document.getElementById('tab-' + tabName);
+            tab.classList.add('tab-active');
+            tab.classList.remove('text-gray-500');
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            document.getElementById('dropZone').classList.add('dragover');
+        }
+
+        function handleDragLeave(e) {
+            e.preventDefault();
+            document.getElementById('dropZone').classList.remove('dragover');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            document.getElementById('dropZone').classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                processFile(files[0]);
+            }
+        }
+
+        function handleFileSelect(e) {
+            const files = e.target.files;
+            if (files.length > 0) {
+                processFile(files[0]);
+            }
+        }
+
+        async function processFile(file) {
+            uploadedFile = file;
+            document.getElementById('fileName').textContent = file.name;
+            document.getElementById('fileSize').textContent = formatFileSize(file.size);
+            document.getElementById('uploadInfo').classList.remove('hidden');
+            
+            // 检测文件格式
+            const fileExt = file.name.split('.').pop().toLowerCase();
+            let fileFormat = 'unknown';
+            
+            if (['csv', 'xlsx', 'xls'].includes(fileExt)) {
+                fileFormat = 'csv'; // Excel文件也需要转换为CSV
+            } else if (['wiff2', 'wiff', '.d'].includes(fileExt)) {
+                fileFormat = 'wiff2';
+            } else if (['mzml'].includes(fileExt)) {
+                fileFormat = 'mzml';
+            } else if (['mzxml'].includes(fileExt)) {
+                fileFormat = 'mzxml';
+            } else if (['raw'].includes(fileExt)) {
+                fileFormat = 'raw';
+            }
+            
+            document.getElementById('fileFormat').textContent = `文件格式: ${fileFormat.toUpperCase()}`;
+            
+            // 自动上传文件到服务器
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                
+                const response = await fetch('/api/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    console.log('文件上传成功:', result);
+                    // 如果文件需要转换，显示提示
+                    if (result.file_format !== 'csv') {
+                        const formatName = result.file_format.toUpperCase();
+                        if (formatName === 'WIFF2') {
+                            alert(`检测到WIFF2格式文件。系统将自动转换为CSV格式进行处理。`);
+                        } else {
+                            alert(`检测到${formatName}格式文件。系统将自动转换为CSV格式。`);
+                        }
+                    }
+                } else {
+                    console.error('文件上传失败:', result.error);
+                }
+            } catch (error) {
+                console.error('上传文件时发生错误:', error);
+            }
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        async function runPreprocessing() {
+            if (!uploadedFile) {
+                alert('请先上传数据文件');
+                return;
+            }
+
+            const params = {
+                missingValue: document.getElementById('missingValue').value,
+                normalization: document.getElementById('normalization').value,
+                filterThreshold: parseFloat(document.getElementById('filterThreshold').value),
+                transform: document.getElementById('transform').value
+            };
+
+            showLoading();
+            try {
+                const response = await fetch('/api/preprocess', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ params, fileName: uploadedFile.name })
+                });
+                const result = await response.json();
+                hideLoading();
+                
+                if (result.success) {
+                    alert('预处理完成！样本数: ' + result.samples + ', 变量数: ' + result.variables);
+                } else if (result.conversion_guide) {
+                    // WIFF2转换需要msconvert工具
+                    let message = 'WIFF2格式需要msconvert工具进行转换。\n\n';
+                    message += '请按以下步骤操作：\n';
+                    message += '1. 下载并安装ProteoWizard (包含msconvert)\n';
+                    message += '2. 使用命令: msconvert 文件名.wiff2 -o 输出目录 --mzML\n';
+                    message += '3. 将转换后的mzML文件上传到平台\n\n';
+                    message += '或者使用商业软件如Analyst、MultiQuant等导出为CSV格式。\n\n';
+                    message += '下载地址: https://proteowizard.sourceforge.io/';
+                    alert(message);
+                } else {
+                    alert('预处理失败: ' + result.error);
+                }
+            } catch (error) {
+                hideLoading();
+                alert('预处理失败: ' + error.message);
+            }
+        }
+
+        async function runAnalysis() {
+            if (!uploadedFile) {
+                alert('请先上传数据文件');
+                return;
+            }
+
+            const params = {
+                pca: document.getElementById('pcaAnalysis').checked,
+                plsda: document.getElementById('plsdaAnalysis').checked,
+                diff: document.getElementById('diffAnalysis').checked,
+                pvalue: parseFloat(document.getElementById('pvalueThreshold').value),
+                fc: parseFloat(document.getElementById('fcThreshold').value)
+            };
+
+            showLoading();
+            switchTab('results');
+            
+            try {
+                const response = await fetch('/api/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ params, fileName: uploadedFile.name })
+                });
+                const result = await response.json();
+                hideLoading();
+                
+                if (result.success) {
+                    analysisResults = result;
+                    displayResults(result);
+                } else if (result.conversion_guide) {
+                    // WIFF2转换需要msconvert工具
+                    let message = 'WIFF2格式需要msconvert工具进行转换。\n\n';
+                    message += '请按以下步骤操作：\n';
+                    message += '1. 下载并安装ProteoWizard (包含msconvert)\n';
+                    message += '2. 使用命令: msconvert 文件名.wiff2 -o 输出目录 --mzML\n';
+                    message += '3. 将转换后的mzML文件上传到平台\n\n';
+                    message += '或者使用商业软件如Analyst、MultiQuant等导出为CSV格式。\n\n';
+                    message += '下载地址: https://proteowizard.sourceforge.io/';
+                    alert(message);
+                    switchTab('upload');
+                } else {
+                    alert('分析失败: ' + result.error);
+                }
+            } catch (error) {
+                hideLoading();
+                alert('分析失败: ' + error.message);
+            }
+        }
+
+        function showLoading() {
+            document.getElementById('loadingIndicator').classList.remove('hidden');
+            document.getElementById('resultsContainer').innerHTML = '';
+        }
+
+        function hideLoading() {
+            document.getElementById('loadingIndicator').classList.add('hidden');
+        }
+
+        function displayResults(results) {
+            const container = document.getElementById('resultsContainer');
+            container.innerHTML = '';
+
+            // Summary
+            const summaryHtml = `
+                <div class="result-card p-6">
+                    <h2 class="text-xl font-semibold mb-4">📋 分析摘要</h2>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div class="bg-blue-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-600">样本数</p>
+                            <p class="text-2xl font-bold text-blue-600">${results.summary.samples}</p>
+                        </div>
+                        <div class="bg-green-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-600">变量数</p>
+                            <p class="text-2xl font-bold text-green-600">${results.summary.variables}</p>
+                        </div>
+                        <div class="bg-purple-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-600">差异代谢物</p>
+                            <p class="text-2xl font-bold text-purple-600">${results.summary.differential}</p>
+                        </div>
+                        <div class="bg-orange-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-600">显著通路</p>
+                            <p class="text-2xl font-bold text-orange-600">${results.summary.pathways}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+            container.innerHTML += summaryHtml;
+
+            // PCA Plot
+            if (results.pca) {
+                container.innerHTML += `
+                    <div class="result-card p-6">
+                        <h2 class="text-xl font-semibold mb-4">📈 PCA 分析</h2>
+                        <div class="h-96">
+                            <canvas id="pcaChart"></canvas>
+                        </div>
+                        <p class="text-sm text-gray-600 mt-2">PC1 解释方差: ${results.pca.pc1_var}% | PC2 解释方差: ${results.pca.pc2_var}%</p>
+                    </div>
+                `;
+                setTimeout(() => drawPCAChart(results.pca), 100);
+            }
+
+            // Volcano Plot
+            if (results.volcano) {
+                container.innerHTML += `
+                    <div class="result-card p-6">
+                        <h2 class="text-xl font-semibold mb-4">🌋 火山图</h2>
+                        <div class="h-96">
+                            <canvas id="volcanoChart"></canvas>
+                        </div>
+                    </div>
+                `;
+                setTimeout(() => drawVolcanoChart(results.volcano), 100);
+            }
+
+            // Top Differential Metabolites Table
+            if (results.topMetabolites && results.topMetabolites.length > 0) {
+                let tableHtml = `
+                    <div class="result-card p-6">
+                        <h2 class="text-xl font-semibold mb-4">🏆 差异代谢物 Top 10</h2>
+                        <div class="overflow-x-auto">
+                            <table class="w-full">
+                                <thead>
+                                    <tr class="bg-gray-100">
+                                        <th class="px-4 py-3 text-left">排名</th>
+                                        <th class="px-4 py-3 text-left">代谢物名称</th>
+                                        <th class="px-4 py-3 text-left">P值</th>
+                                        <th class="px-4 py-3 text-left">FC</th>
+                                        <th class="px-4 py-3 text-left">趋势</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                `;
+                
+                results.topMetabolites.forEach((m, i) => {
+                    const trend = m.fc > 0 ? '↑ 上调' : '↓ 下调';
+                    const trendColor = m.fc > 0 ? 'text-red-600' : 'text-blue-600';
+                    tableHtml += `
+                        <tr class="border-b">
+                            <td class="px-4 py-3">${i + 1}</td>
+                            <td class="px-4 py-3 font-medium">${m.name}</td>
+                            <td class="px-4 py-3">${m.pvalue.toFixed(4)}</td>
+                            <td class="px-4 py-3">${Math.abs(m.fc).toFixed(2)}</td>
+                            <td class="px-4 py-3 ${trendColor}">${trend}</td>
+                        </tr>
+                    `;
+                });
+                
+                tableHtml += `
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+                container.innerHTML += tableHtml;
+            }
+        }
+
+        function drawPCAChart(data) {
+            const ctx = document.getElementById('pcaChart').getContext('2d');
+            
+            const datasets = data.groups.map((group, i) => ({
+                label: group.name,
+                data: group.points,
+                backgroundColor: `hsla(${i * 60}, 70%, 60%, 0.6)`,
+                borderColor: `hsla(${i * 60}, 70%, 50%, 1)`,
+                borderWidth: 2
+            }));
+
+            new Chart(ctx, {
+                type: 'scatter',
+                data: { datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top' },
+                        title: { display: true, text: 'PCA Score Plot' }
+                    },
+                    scales: {
+                        x: { 
+                            title: { display: true, text: 'PC1 (' + data.pc1_var + '%)' }
+                        },
+                        y: { 
+                            title: { display: true, text: 'PC2 (' + data.pc2_var + '%)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function drawVolcanoChart(data) {
+            const ctx = document.getElementById('volcanoChart').getContext('2d');
+            
+            const datasets = [
+                {
+                    label: '不显著',
+                    data: data.notSignificant,
+                    backgroundColor: 'rgba(156, 163, 175, 0.6)'
+                },
+                {
+                    label: '显著上调',
+                    data: data.up,
+                    backgroundColor: 'rgba(239, 68, 68, 0.6)'
+                },
+                {
+                    label: '显著下调',
+                    data: data.down,
+                    backgroundColor: 'rgba(59, 130, 246, 0.6)'
+                }
+            ];
+
+            new Chart(ctx, {
+                type: 'scatter',
+                data: { datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top' },
+                        title: { display: true, text: 'Volcano Plot' }
+                    },
+                    scales: {
+                        x: { 
+                            title: { display: true, text: 'Log2 Fold Change' }
+                        },
+                        y: { 
+                            title: { display: true, text: '-Log10 P-value' }
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
