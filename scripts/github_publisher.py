@@ -47,16 +47,17 @@ class GitHubPublisher:
             print(f"获取用户名失败: {e}")
             return None
 
-    def create_repository(self, repo_name, description="", private=False):
+    def create_repository(self, repo_name, description="", private=False, skip_if_exists=False):
         """创建GitHub仓库
 
         Args:
             repo_name: 仓库名称
             description: 仓库描述
             private: 是否私有仓库
+            skip_if_exists: 如果仓库已存在是否跳过
 
         Returns:
-            仓库信息
+            仓库信息或None
         """
         url = f"{self.api_base}/user/repos"
         data = {
@@ -73,12 +74,33 @@ class GitHubPublisher:
             repo_data = response.json()
             print(f"✅ 仓库创建成功: {repo_data['html_url']}")
             return repo_data
+        elif response.status_code == 403:
+            # 权限问题
+            error_msg = response.json().get('message', 'Unknown error')
+            print(f"❌ 创建仓库失败 - 权限不足: {error_msg}")
+            print("\n可能的原因：")
+            print("1. Token没有repo权限")
+            print("2. Token已过期")
+            print("3. 账户有创建限制")
+            print("\n解决方案：")
+            print("1. 运行诊断工具：python3 scripts/diagnose_github_token.py")
+            print("2. 重新生成Token（确保有repo权限）")
+            print("3. 手动在GitHub上创建仓库")
+            return None
         elif response.status_code == 422:
-            # 仓库可能已存在
-            print(f"⚠️  仓库可能已存在，尝试获取信息...")
-            return self.get_repository(repo_name)
+            # 仓库已存在或其他验证错误
+            error_data = response.json()
+            errors = error_data.get('errors', [])
+
+            if skip_if_exists and any('already exists' in str(e) for e in errors):
+                print(f"⚠️  仓库 '{repo_name}' 已存在，跳过创建")
+                return self.get_repository(repo_name)
+            else:
+                print(f"⚠️  仓库可能已存在，尝试获取信息...")
+                return self.get_repository(repo_name)
         else:
-            print(f"❌ 创建仓库失败: {response.text}")
+            print(f"❌ 创建仓库失败: {response.status_code}")
+            print(f"错误: {response.text}")
             return None
 
     def get_repository(self, repo_name):
@@ -202,13 +224,14 @@ class GitHubPublisher:
         return None
 
 
-def publish_to_github(token, username, repo_name="metabolomics-platform"):
+def publish_to_github(token, username, repo_name="metabolomics-platform", skip_repo_creation=False):
     """完整发布流程
 
     Args:
         token: GitHub Personal Access Token
         username: GitHub用户名
         repo_name: 仓库名称
+        skip_repo_creation: 是否跳过仓库创建（如果已在GitHub手动创建）
     """
     print("=" * 60)
     print("GitHub发布流程 - OpenClaw集成")
@@ -219,13 +242,31 @@ def publish_to_github(token, username, repo_name="metabolomics-platform"):
         publisher = GitHubPublisher(token=token, username=username)
         print(f"✅ GitHub用户: {publisher.username}\n")
 
-        # 2. 创建仓库
+        # 2. 创建仓库（或获取现有仓库）
         repo_description = "代谢组学数据处理平台 - 基于R和FastAPI的完整数据分析解决方案"
-        repo = publisher.create_repository(repo_name, repo_description)
 
-        if not repo:
-            print("❌ 无法创建或获取仓库")
-            return
+        if skip_repo_creation:
+            print("跳过仓库创建步骤...")
+            print(f"假设仓库已存在: {username}/{repo_name}")
+            repo = publisher.get_repository(repo_name)
+            if repo:
+                print(f"✅ 找到现有仓库: {repo['html_url']}")
+            else:
+                print(f"❌ 未找到仓库: {username}/{repo_name}")
+                print("\n请先在GitHub上创建仓库：")
+                print(f"https://github.com/new")
+                print(f"仓库名: {repo_name}")
+                return
+        else:
+            repo = publisher.create_repository(repo_name, repo_description)
+
+            if not repo:
+                print("\n❌ 无法创建或获取仓库")
+                print("\n建议：")
+                print("1. 运行诊断工具: python3 scripts/diagnose_github_token.py")
+                print("2. 重新生成Token（确保有repo权限）")
+                print("3. 手动在GitHub创建仓库，然后使用 skip_repo_creation=True")
+                return
 
         # 3. 推送代码
         print(f"\n仓库URL: {repo['html_url']}")
@@ -291,6 +332,7 @@ def publish_to_github(token, username, repo_name="metabolomics-platform"):
         print("1. GitHub Token是否有效且有repo权限")
         print("2. 网络连接是否正常")
         print("3. 仓库名称是否正确")
+        print("\n运行诊断工具: python3 scripts/diagnose_github_token.py")
 
 
 def setup_github_token():
@@ -337,6 +379,17 @@ if __name__ == "__main__":
 ╚══════════════════════════════════════════════════════════════╝
     """)
 
+    # 询问是否先诊断Token
+    print("是否先诊断GitHub Token？(推荐)")
+    print("输入 y 诊断，其他键继续: ", end='')
+    if input().lower() == 'y':
+        print("\n")
+        import subprocess
+        subprocess.run([sys.executable, "scripts/diagnose_github_token.py"])
+        print("\n" + "=" * 60)
+        print("诊断完成，继续发布...")
+        print("=" * 60 + "\n")
+
     # 配置Token
     token, username = setup_github_token()
 
@@ -349,9 +402,22 @@ if __name__ == "__main__":
     if not repo_name:
         repo_name = "metabolomics-platform"
 
+    # 询问是否跳过仓库创建
+    print("\n是否跳过仓库创建步骤？")
+    print("如果遇到403权限错误，可以：")
+    print("1. 手动在GitHub上创建仓库")
+    print("2. 选择此选项跳过创建，直接推送代码")
+    print("\n输入 y 跳过创建，其他键尝试自动创建: ", end='')
+    skip_repo_creation = input().lower() == 'y'
+
+    if skip_repo_creation:
+        print(f"\n假设您已在GitHub上创建仓库: {username}/{repo_name}")
+        print("如果仓库不存在，推送将失败。")
+        print("创建仓库地址: https://github.com/new\n")
+
     print(f"\n准备发布到仓库: {username}/{repo_name}")
-    print("\n按回车键开始发布...")
+    print("按回车键开始发布...")
     input()
 
     # 开始发布
-    publish_to_github(token, username, repo_name)
+    publish_to_github(token, username, repo_name, skip_repo_creation)
