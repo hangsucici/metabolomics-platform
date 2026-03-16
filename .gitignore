@@ -85,3 +85,8 @@ workspace/skills/*/
 # 配置文件备份
 *.bak*
 openclaw.json.bak*
+
+# GitHub Token安全文件
+.github_token_secrets
+.github_secrets
+
